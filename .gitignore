@@ -1,4 +1,10 @@
-node_modules
-dist
+# .gitignore
+node_modules/
+dist/
+coverage/
 .env
-.vscode
+.env.*
+!.env.example
+.DS_Store
+*.log
+npm-debug.log*

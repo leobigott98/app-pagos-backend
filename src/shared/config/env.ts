@@ -17,6 +17,11 @@ const envSchema = z.object({
   REDIS_PORT: z.string().default('6379'),
   // Secretos
   JWT_SECRET: z.string(),
+  // CONFIGURACIÓN AUTH
+  AUTH_SERVER_URL: z.string().url(), // Ej: https://auth.tu-empresa.com
+  AUTH_CLIENT_ID: z.string(),
+  AUTH_CLIENT_SECRET: z.string(),    // Esto firma la petición al Auth Server
+  AUTH_PUBLIC_KEY: z.string(),       // Para validar el JWT (RS256) sin llamar al Auth Server
 });
 
 // Esto lanzará un error y matará el proceso si falta algo. ¡Bien!

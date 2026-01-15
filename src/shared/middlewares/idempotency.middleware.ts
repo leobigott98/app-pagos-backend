@@ -36,7 +36,7 @@ export const idempotencyMiddleware = async (req: Request, res: Response, next: N
 
     // 4. Si pasó, continuamos al controlador real
     // (Opcional: Podríamos guardar el req en locals para usarlo luego)
-    next();
+    return next();
 
   } catch (error) {
     console.error('Redis Error in Idempotency:', error);

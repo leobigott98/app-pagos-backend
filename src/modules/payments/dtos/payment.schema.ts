@@ -56,15 +56,15 @@ export const CreatePaymentSchema = z.object({
     .optional(),
     
   // Tipo de Operación (Para que el controlador sepa qué método del Adapter llamar)
-  operationType: z.enum(['C2P', 'DEBITO_INMEDIATO']), 
+  operationType: z.enum(['C2P', 'DEBITO_INMEDIATO', 'SOLICITAR_TOKEN_DI']), 
 }).refine((data) => {
-  // Validación Condicional: Si es C2P, el OTP es obligatorio
-  if (data.operationType === 'C2P' && !data.payer.otp) {
+  // Validación Condicional: Si es C2P o DEBITO_INMEDIATO, el OTP es obligatorio
+  if ((data.operationType === 'C2P' && !data.payer.otp) || (data.operationType === 'DEBITO_INMEDIATO' && !data.payer.otp)) {
     return false;
   }
   return true;
 }, {
-  message: "El Token (OTP) es obligatorio para pagos C2P",
+  message: "El Token (OTP) es obligatorio para pagos C2P y Débito Inmediato",
   path: ["payer", "otp"] // Apunta el error al campo específico
 });
 

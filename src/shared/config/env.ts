@@ -23,7 +23,7 @@ const envSchema = z.object({
   AUTH_CLIENT_SECRET: z.string(),    // Esto firma la petición al Auth Server
   AUTH_PUBLIC_KEY: z.string(),       // Para validar el JWT (RS256) sin llamar al Auth Server
   // CONFIGURACIÓN BANCO PLAZA
-  BCO_PLAZA_URL: z.string().url(),
+  BCO_PLAZA_URL: z.url(),
   BCO_PLAZA_API_KEY: z.string(),
   BCO_PLAZA_API_SECRET: z.string(),
   

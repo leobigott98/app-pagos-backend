@@ -25,3 +25,13 @@ process.env.AUTH_CLIENT_SECRET = 'test_client_secret';
 process.env.AUTH_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA
 -----END PUBLIC KEY-----`;
+
+// CONFIGURACIÓN BANCO PLAZA
+process.env.BCO_PLAZA_URL = 'https://plaza-api.test.com';
+process.env.BCO_PLAZA_API_KEY = 'test_plaza_api_key';
+process.env.BCO_PLAZA_API_SECRET = 'test_plaza_api_secret';
+
+// Datos del Comercio (Nosotros)
+process.env.COMMERCE_PHONE = '4241234567'; // El teléfono afiliado al banco (0424...)
+process.env.COMMERCE_ID = 'J0012345678';    // ID del comercio o RIF
+process.env.COMMERCE_ACCOUNT = '01021234567890123456';    // Cuenta del comercio

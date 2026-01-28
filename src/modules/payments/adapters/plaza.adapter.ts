@@ -84,7 +84,7 @@ export class PlazaAdapter implements IBankAdapter {
   /**
    * Paso 1: Solicitar que el banco le envíe un SMS al cliente con el token
    */
-  async requestDebitToken(payer: PayerDTO, merchantRif?: string): Promise<boolean> {
+  async requestDebitToken(payer: PayerDTO): Promise<boolean> {
     const endpoint = '/v1/cce/debinm/tokenDI';
     
     const body = {

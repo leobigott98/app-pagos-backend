@@ -5,10 +5,13 @@ import {
   PaymentRequestDTO,
   PaymentResponseDTO,
   VerifyPaymentDTO,
-  PayerDTO,
 } from "./IBankAdapter";
 import { cryptoService } from "@shared/utils/crypto.service";
 import { env } from "@shared/config/env";
+
+type debInmHeaders = {
+  direccion_ip: string;
+};
 
 export class PlazaAdapter implements IBankAdapter {
   readonly providerName = "PLAZA";
@@ -56,20 +59,22 @@ export class PlazaAdapter implements IBankAdapter {
 
 // ==========================================
   // 1. COBRO C2P (Clásico)
-  // Documento: Cobros con C2P [cite: 528]
+  // Documento: Cobros con C2P
   // ==========================================
   async collectC2P(request: PaymentRequestDTO): Promise<PaymentResponseDTO> {
     const endpoint = this.getEndpoint('/v0/pagos/c2p', request.merchantRif);
     
     const body = {
+      rif: request.merchantRif || '', // Beneficiario
       banco: request.payer.bankCode,
-      id: request.payer.nationalId,
-      telefonoCobrador: env.COMMERCE_PHONE,
+      id: request.payer.nationalId, 
+      telefonoCobrador: request.phone, 
       telefonoPagador: request.payer.phone,
       monto: request.amount.toFixed(2),
       token: request.payer.otp, // Obligatorio
       motivo: request.description.substring(0, 35),
-      origen: "10", // Merchant
+      origen: request.origin || "07", // POS. Las opciones son: 07=POS, 10=Merchant, 11=VPOS, 12=BOTON DE PAGO
+      moneda: request.currency || "VES",
       ...this.mapMetadata(request.metadata)
     };
 
@@ -84,30 +89,38 @@ export class PlazaAdapter implements IBankAdapter {
   /**
    * Paso 1: Solicitar que el banco le envíe un SMS al cliente con el token
    */
-  async requestDebitToken(payer: PayerDTO): Promise<boolean> {
-    const endpoint = '/v1/cce/debinm/tokenDI';
+  async requestDebitToken(request: PaymentRequestDTO): Promise<PaymentResponseDTO> {
+    const endpoint = this.getEndpoint('/v1/cce/debinm/tokenDI', request.merchantRif);
     
     const body = {
-      moneda: "VES",
-      canal: "23", // Botón de Pago
+      moneda: request.currency || "VES",
+      canal: request.origin || "23", // Botón de Pago
       Tvalidacion_p: "T", // T = Teléfono (Más común para Token)
-      identificacion_p: payer.nationalId,
-      cuenta_cobrador: "", // Opcional según doc si no es C
-      cuenta_pagador: "",
-      telefono_pagador: payer.phone,
-      cod_banco_p: payer.bankCode,
-      monto: 0.00, // En solicitud de token a veces piden monto referencial o 0
-      direccion_ip: "127.0.0.1" // Idealmente request.metadata.ipCliente
+      identificacion_p: request.payer.nationalId,
+      cuenta_cobrador: request.accountNumber, // Cuenta del cobrador
+      cuenta_pagador: "", // Opcional según doc si no es C
+      telefono_pagador: "0" + request.payer.phone,
+      cod_banco_p: request.payer.bankCode,
+      monto: request.amount.toFixed(2), // Cantidad de dinero que se quiere cobrar
+      direccion_ip: request.metadata?.ipCliente || "127.0.0.1" 
     };
 
-    try {
-      const response = await this.client.post(endpoint, body);
+    if(request.metadata?.ipCliente) {
+      const requestHeaders: debInmHeaders = {
+        direccion_ip: request.metadata.ipCliente
+      };
+      return this.executePost(endpoint, body, request.payer.nationalId, requestHeaders);
+    }
+
+    return this.executePost(endpoint, body, request.payer.nationalId);
+    /* try {
+      const response = await this.executePost(endpoint, body, request.payer.nationalId);
       // Validar 200 Accepted o 204
       return response.status === 200 || response.status === 204;
     } catch (error) {
       console.error('Error solicitando Token DI:', error);
       return false;
-    }
+    } */
   }
 
   /**
@@ -118,14 +131,13 @@ export class PlazaAdapter implements IBankAdapter {
     const endpoint = this.getEndpoint('/v0/pagos/c2p', request.merchantRif);
 
     const body = {
-      moneda: "VES",
-      canal: "23",
+      moneda: request.currency || "VES",
+      canal: request.origin || "23", // Botón de Pago
       Tvalidacion_p: "T", // Asumimos validación por teléfono/SMS
       identificacion_p: request.payer.nationalId,
-      identificacion_b: request.merchantRif || env.COMMERCE_ID, // Beneficiario (Nosotros)
-      // En Débito Inmediato la cuenta cobrador (nuestra) suele ser requerida
-      cuenta_cobrador: process.env.COMMERCE_ACCOUNT || "", 
-      telefono_pagador: request.payer.phone,
+      cuenta_cobrador: request.accountNumber, // Cuenta del cobrador 
+      cuenta_pagador: request.payer.accountNumber || '', // Cuenta del pagador
+      telefono_pagador: "0" + request.payer.phone,
       cod_banco_p: request.payer.bankCode,
       nombre_p: "Cliente", // Opcional pero recomendado
       monto: request.amount.toFixed(2),
@@ -135,6 +147,13 @@ export class PlazaAdapter implements IBankAdapter {
       referencia_c: "" // Opcional, el banco genera una
     };
 
+    if(request.metadata?.ipCliente) {
+      const requestHeaders: debInmHeaders = {
+        direccion_ip: request.metadata.ipCliente
+      };
+      return this.executePost(endpoint, body, request.payer.nationalId, requestHeaders);
+    }
+
     return this.executePost(endpoint, body, request.payer.nationalId);
   }
 
@@ -142,17 +161,20 @@ export class PlazaAdapter implements IBankAdapter {
   // 3. VERIFICACIÓN PAGO MÓVIL (Conciliación)
   // Documento: Comprobación Pago vía Pago Movil 
   // ==========================================
-  async verifyP2P(req: VerifyPaymentDTO): Promise<PaymentResponseDTO> {
-    // Endpoint: /v1/pagos/p2p/{id} -> Donde {id} es NUESTRO RIF (El beneficiario)
-    const myId = req.merchantRif || env.COMMERCE_ID;
-    const endpoint = `/v1/pagos/p2p/${myId}`;
+  async verifyP2P(request: VerifyPaymentDTO): Promise<PaymentResponseDTO> {
+    const endpoint = this.getEndpoint(`/v1/pagos/p2p/`, request.id);
 
     // Parámetros de filtro
     const params = {
-      acc: 0, // 0 = Transacciones ENTRANTES (Recibidas)
-      fi: format(req.date, 'yyyy-MM-dd'), // Fecha Inicio
-      ff: format(req.date, 'yyyy-MM-dd'), // Fecha Fin (Mismo día)
-      tlf: req.payerPhone, // Filtramos por quién pagó
+      id: request.id, // RIF del comercio (beneficiario)
+      canal: request.origin || "23", // canal u origen de la transacción. 20 -> POS, 21 -> Merchant, 22 -> VPOS, 23 -> BOTON DE PAGO, 24 -> BILLTERA DIGITAL
+      acc: request.action || 0, // 0 = Transacciones ENTRANTES (Recibidas)
+      fi: format(request.startDate, 'yyyy-MM-dd'), // Fecha Inicio
+      ff: format(request.endDate, 'yyyy-MM-dd'), // Fecha Fin (Mismo día)
+      tlf: request.phonePayer, // Filtramos por quién pagó
+      tlfa: request.phoneAffiliate || '', // Teléfono del afiliado (cobrador)
+      hIni: request.startTime || '', // Hora inicio (HHmmss)
+      hFin: request.endTime || ''  // Hora fin (HHmmss)
     };
 
     try {
@@ -163,10 +185,10 @@ export class PlazaAdapter implements IBankAdapter {
       
       // Buscamos coincidencia exacta de monto y referencia (últimos 4 o completa)
       const match = pagos.find(p => {
-        const sameAmount = parseFloat(p.monto) === req.amount;
+        const sameAmount = parseFloat(p.monto) === request.amount;
         // A veces la referencia en banco es larga y el cliente da los últimos 4.
         // Hacemos includes para ser flexibles.
-        const sameRef = p.referencia.endsWith(req.reference) || req.reference.endsWith(p.referencia);
+        const sameRef = p.referencia.endsWith(request.reference) || request.reference.endsWith(p.referencia);
         return sameAmount && sameRef;
       });
 
@@ -174,7 +196,7 @@ export class PlazaAdapter implements IBankAdapter {
         return {
           success: true,
           transactionId: match.referencia,
-          externalReference: req.reference,
+          externalReference: request.reference,
           message: 'Pago encontrado y conciliado',
           timestamp: new Date(),
           rawResponse: match
@@ -182,6 +204,72 @@ export class PlazaAdapter implements IBankAdapter {
       }
 
       throw new Error('Pago no encontrado con esos datos');
+
+    } catch (error: any) {
+      return this.handleError(error);
+    }
+  }
+
+  // ==========================================
+  // 4. ENVÍO PAGO MÓVIL (P2P/P2C) - "VUELTOS"
+  // Documento: Envío Pagos vía Pago Movil
+  // ==========================================
+  async sendMobilePayment(request: PaymentRequestDTO): Promise<PaymentResponseDTO> {
+    const endpoint = this.getEndpoint('/v1/pagos/p2p', request.merchantRif);
+
+    // Validación específica para P2P (Banco destino es requerido)
+    if (!request.payer.bankCode) {
+      throw new Error('El código de banco destino es requerido para enviar un Pago Móvil');
+    }
+
+    const body = {
+      banco: request.payer.bankCode,          // Banco destino (0102, etc)
+      idBeneficiario: request.payer.nationalId, // Cédula beneficiario
+      telefono: request.payer.phone,          // Teléfono beneficiario
+      monto: request.amount.toFixed(2),
+      motivo: request.description.substring(0, 35),
+      
+      // Canal "23" = Botón de Pago según la documentación 
+      canal: request.origin || "23", // opciones: 20=POS, 21=Merchant, 22=VPOS, 23=BOTON DE PAGO 24=BILLTERA DIGITAL ...
+      
+      // Campos opcionales pero recomendados
+      telefonoAfiliado: request.phone || '',   // Nuestro teléfono origen
+      
+      // IMPORTANTE: Aquí usamos UUID para evitar duplicados en el banco
+      "id-externo": request.externalReference || crypto.randomUUID(), 
+      
+      // Geolocalización opcional
+      ...(request.metadata?.ubicacion && {
+        latitud: request.metadata.ubicacion.latitud,
+        longitud: request.metadata.ubicacion.longitud,
+        precision: request.metadata.ubicacion.precision
+      }),
+      
+      ipCliente: request.metadata?.ipCliente || "127.0.0.1"
+    };
+
+    try {
+      const response = await this.client.post(endpoint, body);
+      const data = response.data;
+      const headers = response.headers;
+
+      // Validación de respuesta "0000" = TRANSACCIÓN EXITOSA
+      // Nota: El PDF dice que 0000 devuelve HTTP 201 Created
+      const code = headers['codigorespuesta'] || data.codigoRespuesta;
+
+      if (code !== '0000') {
+         throw new Error(headers['descripcioncliente'] || 'Error en envío P2P');
+      }
+
+      return {
+        success: true,
+        // El banco devuelve "numeroReferencia" en el body
+        transactionId: data.numeroReferencia, 
+        externalReference: request.externalReference || body['id-externo'],
+        message: headers['descripcioncliente'] || 'Pago Enviado',
+        timestamp: new Date(),
+        rawResponse: data
+      };
 
     } catch (error: any) {
       return this.handleError(error);
@@ -209,9 +297,9 @@ export class PlazaAdapter implements IBankAdapter {
     };
   }
 
-  private async executePost(url: string, body: any, externalRef: string): Promise<PaymentResponseDTO> {
+  private async executePost(url: string, body: any, externalRef: string, requestHeaders?: debInmHeaders): Promise<PaymentResponseDTO> {
     try {
-      const response = await this.client.post(url, body);
+      const response = await this.client.post(url, body, requestHeaders ? { headers: requestHeaders } : undefined);
       
       // Plaza devuelve info en headers y body
       const headers = response.headers;

@@ -27,6 +27,7 @@ export class PaymentService {
       currency: data.currency,
       description: data.description,
       merchantRif: data.merchantRif,
+      origin: data.origin,
       payer: {
         phone: data.payer.phone,
         nationalId: data.payer.nationalId,
@@ -45,8 +46,7 @@ export class PaymentService {
       // CASO COBRO DEBITO INMEDITADO: PASO 1 (Pedir el SMS)
       case "SOLICITAR_TOKEN_DI":
         const tokenSent = await this.bankAdapter.requestDebitToken(
-          requestDTO.payer,
-          requestDTO.merchantRif,
+          requestDTO,
         );
 
         if (!tokenSent) {

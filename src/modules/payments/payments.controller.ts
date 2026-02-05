@@ -18,8 +18,23 @@ export const processPaymentController = async (req: Request, res: Response) => {
   const paymentData = validation.data;
 
   try {
+    // TO DO
+    /*
+
+       LLAMAR A LA BDD PARA TRAERSE LOS DATOS DEL COMERCIO
+       Y PASARLOS AL SERVICE PARA QUE LOS USE EN LA LLAMADA AL BANCO
+
+    */
+
     // 2. Ejecución Lógica de Negocio
     const result = await paymentService.process(paymentData);
+
+    // TO DO
+    /*
+
+       LLAMAR A LA BDD PARA REGISTRAR LA RESPUESTA? O LOGS? 
+
+    */
     
     // 3. Respuesta Exitosa (200 OK)
     return res.status(200).json(result);

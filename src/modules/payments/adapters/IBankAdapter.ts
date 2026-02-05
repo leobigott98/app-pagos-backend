@@ -1,33 +1,52 @@
 export interface PayerDTO {
-  phone: string;          // 4240000000
-  nationalId: string;     // V12345678
-  bankCode: string;       // 0138
-  otp?: string;           // Token SMS (Clave dinámica)
+  phone: string; // 4240000000
+  nationalId: string; // V00012345678
+  bankCode: string; // 0138
+  accountNumber?: string; // 12345678901234567890
+  otp?: string; // Token SMS (Clave dinámica)
+  name?: string; // Nombre del pagador
 }
 
 export interface PaymentMetadata {
   sucursal?: string;
-  cajero?: string;        // ID usuario
-  caja?: string;          // ID terminal
+  cajero?: string; // ID usuario
+  caja?: string; // ID terminal
   lote?: string;
-  ipCliente?: string;     // Obligatorio en algunos endpoints de Plaza
+  ipCliente?: string; // Obligatorio en algunos endpoints de Plaza
+  ubicacion?: LocationMetadata;
+}
+
+export interface LocationMetadata {
+  longitud?: number;
+  latitud?: number;
+  precision?: number;
 }
 
 export interface PaymentRequestDTO {
   amount: number; // Siempre manejar enteros o decimales controlados (Big.js recomendado a futuro)
-  currency: 'VES' | 'USD';
+  currency: "VES" | "USD";
   description: string;
   payer: PayerDTO;
+  origin?: string; // canal u origen de la transacción. "07", "10", "11", etc.
+  phone?: string; // Teléfono afiliado (cobrador) -> Para pagos/transferencias
+  accountNumber?: string; // Cuenta afiliado (cobrador) -> Para pagos/transferencias
+  externalReference?: string; // Nuestra referencia única de la transacción
   metadata?: PaymentMetadata;
-  merchantRif?: string;   // Para soporte Multi-Comercio
+  merchantRif?: string; // Para soporte Multi-Comercio
 }
 
 export interface VerifyPaymentDTO {
-  amount: number;
-  payerPhone: string;
-  reference: string;
-  date: Date;             // Fecha de la transacción
-  merchantRif?: string;   // Quién recibió el dinero
+  amount: number; // Monto de la Transacción
+  reference: string; // Referencia de la Transacción (Banco)
+  id: string; // RIF del comercio (beneficiario)
+  origin: string; // canal u origen de la transacción. "07", "10", "11", etc.
+  action?: number; // 0 = Entrantes (Recibidos), 1 = Salientes (Enviados), >1 Todos
+  startDate: string; // Fecha inicio (YYYY-MM-DD)
+  endDate: string; // Fecha fin (YYYY-MM-DD)
+  phoneAffiliate?: string; // Teléfono del afiliado
+  phonePayer: string; // Teléfono del pagador
+  startTime?: string; // Hora inicio (HHmmss)
+  endTime?: string; // Hora fin (HHmmss)
 }
 
 export interface PaymentResponseDTO {
@@ -37,7 +56,7 @@ export interface PaymentResponseDTO {
   rawResponse: any; // Guardamos la respuesta cruda por auditoría
   message?: string;
   timestamp: Date;
-  reversalCode?: string;    // Para reversos C2P
+  reversalCode?: string; // Para reversos C2P
 }
 
 export interface IBankAdapter {
@@ -47,7 +66,7 @@ export interface IBankAdapter {
   readonly providerName: string;
 
   // --- COBROS (PULL) ---
-  
+
   /**
    * Cobro C2P Clásico (Requiere OTP)
    * Endpoint: /v0/pagos/c2p
@@ -58,13 +77,15 @@ export interface IBankAdapter {
    * Solicitud de Token para Débito Inmediato (Paso 1)
    * Endpoint: /v1/cce/debinm/tokenDI
    */
-  requestDebitToken(payer: PayerDTO, merchantRif?: string): Promise<boolean>;
+  requestDebitToken(request: PaymentRequestDTO): Promise<PaymentResponseDTO>;
 
   /**
    * Ejecución de Débito Inmediato (Paso 2)
    * Endpoint: /v1/cce/debinm/cobroDI
    */
-  collectImmediateDebit(request: PaymentRequestDTO): Promise<PaymentResponseDTO>;
+  collectImmediateDebit(
+    request: PaymentRequestDTO,
+  ): Promise<PaymentResponseDTO>;
 
   // --- VERIFICACIÓN (CHECK) ---
 
@@ -75,7 +96,13 @@ export interface IBankAdapter {
   verifyP2P(request: VerifyPaymentDTO): Promise<PaymentResponseDTO>;
 
   // --- PAGOS/SALIDAS (PUSH) - FASE 2 ---
-  
-  sendMobilePayment?(request: PaymentRequestDTO): Promise<PaymentResponseDTO>;
+
+  sendMobilePayment(request: PaymentRequestDTO): Promise<PaymentResponseDTO>;
+
+  /**
+   * Cobro C2P Clásico (Requiere OTP)
+   * Endpoint: /v0/pagos/c2p
+   */
+
   sendTransfer?(request: PaymentRequestDTO): Promise<PaymentResponseDTO>;
 }
